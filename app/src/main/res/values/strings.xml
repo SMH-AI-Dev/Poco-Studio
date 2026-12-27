@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Poco Studio</string>
+    <string name="app_title_fa">پوکو استودیو</string>
+    <string name="nav_home">لانچر</string>
+    <string name="nav_catalog">گالری ۵۰۰</string>
+    <string name="nav_keyboard">کیبورد</string>
+    <string name="nav_cloud">ابر و گزارش</string>
+    <string name="nav_about">درباره</string>
+    <string name="cd_hero_banner">تصویر معرفی استودیو لانچر پوکو</string>
+    <string name="cd_about_cosmic">پس‌زمینه هنری صفحه درباره ما</string>
+    <string name="cd_creator_emblem">نشان مهندسی نرم‌افزار و هوش مصنوعی</string>
+    <string name="cd_settings">تنظیمات</string>
+    <string name="cd_favorite">علاقه‌مندی</string>
+    <string name="cd_share">اشتراک‌گذاری</string>
+    <string name="cd_play_sound">پخش نمونه صدا</string>
+    <string name="cd_create_theme">ساخت تم دلخواه</string>
+    <string name="cd_google_sign_in">ورود با حساب گوگل</string>
+</resources>

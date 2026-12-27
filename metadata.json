@@ -1,0 +1,6 @@
+{
+  "name": "Poco Studio",
+  "description": "استودیو شخصی‌سازی و لانچر پیشرفته پوکو با ۵۰۰ تم، آیکون، تصویر زمینه و کیبورد، پشتیبانی کامل از فارسی، حالت آفلاین و همگام‌سازی ابری.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

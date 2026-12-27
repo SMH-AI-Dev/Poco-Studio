@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "CloudLauncherState": {
+      "title": "CloudLauncherState",
+      "description": "Active Poco launcher studio preferences and notification settings synced per authenticated user.",
+      "type": "object",
+      "properties": {
+        "activeLauncherId": { "type": "integer", "description": "Active launcher preset ID (1..500)" },
+        "activeThemeId": { "type": "integer", "description": "Active theme preset ID (1..500)" },
+        "activeWallpaperId": { "type": "integer", "description": "Active wallpaper preset ID (1..500)" },
+        "activeIconPackId": { "type": "integer", "description": "Active icon pack ID (1..500)" },
+        "activeWidgetId": { "type": "integer", "description": "Active widget ID (1..500)" },
+        "activeSoundId": { "type": "integer", "description": "Active sound pack ID (1..500)" },
+        "activeKeyboardId": { "type": "integer", "description": "Active keyboard ID (1..500)" },
+        "gridCols": { "type": "integer", "description": "Home screen grid columns (3..7)" },
+        "gridRows": { "type": "integer", "description": "Home screen grid rows (4..8)" },
+        "iconSizeDp": { "type": "integer", "description": "Icon visual size in dp (36..68)" },
+        "darkModePreference": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "languageCode": { "type": "string", "enum": ["fa", "en"] },
+        "autoBackupEnabled": { "type": "boolean" },
+        "batterySaverEnabled": { "type": "boolean" },
+        "showLabels": { "type": "boolean" },
+        "dockStyle": { "type": "string" },
+        "folderStyle": { "type": "string" },
+        "transitionStyle": { "type": "string" },
+        "badgeStyle": { "type": "string" },
+        "quietHoursEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["activeLauncherId", "activeThemeId", "darkModePreference", "languageCode", "createdAt", "updatedAt"]
+    },
+    "CloudCustomTheme": {
+      "title": "CloudCustomTheme",
+      "description": "User-authored custom launcher theme saved offline and synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "primaryHex": { "type": "string" },
+        "secondaryHex": { "type": "string" },
+        "surfaceHex": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "cornerRadius": { "type": "integer" },
+        "blurStrength": { "type": "integer" },
+        "darkVariant": { "type": "boolean" },
+        "authorNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "primaryHex", "secondaryHex", "surfaceHex", "backgroundHex", "cornerRadius", "createdAt", "updatedAt"]
+    },
+    "CloudKeyboardConfig": {
+      "title": "CloudKeyboardConfig",
+      "description": "Customized keyboard configuration synced per authenticated user.",
+      "type": "object",
+      "properties": {
+        "presetId": { "type": "integer" },
+        "name": { "type": "string" },
+        "backgroundHex": { "type": "string" },
+        "keyHex": { "type": "string" },
+        "accentKeyHex": { "type": "string" },
+        "textHex": { "type": "string" },
+        "borderHex": { "type": "string" },
+        "heightDp": { "type": "integer" },
+        "keyGapDp": { "type": "integer" },
+        "cornerRadiusDp": { "type": "integer" },
+        "fontScalePct": { "type": "integer" },
+        "showNumberRow": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "hapticEnabled": { "type": "boolean" },
+        "persianLayout": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "backgroundHex", "keyHex", "accentKeyHex", "textHex", "heightDp", "createdAt", "updatedAt"]
+    },
+    "CloudBackupSnapshot": {
+      "title": "CloudBackupSnapshot",
+      "description": "Timestamped backup snapshot metadata storing user studio counts and summary.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string" },
+        "launcherId": { "type": "integer" },
+        "themeId": { "type": "integer" },
+        "keyboardId": { "type": "integer" },
+        "customThemeCount": { "type": "integer" },
+        "favoriteCount": { "type": "integer" },
+        "backupFormat": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client writes FieldValue.serverTimestamp()" }
+      },
+      "required": ["label", "launcherId", "themeId", "keyboardId", "customThemeCount", "favoriteCount", "backupFormat", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/launcher_state/{stateId}": {
+      "schema": { "$ref": "#/entities/CloudLauncherState" },
+      "description": "User's active launcher studio state and notification settings."
+    },
+    "/users/{userId}/custom_themes/{themeId}": {
+      "schema": { "$ref": "#/entities/CloudCustomTheme" },
+      "description": "User's authored custom launcher themes."
+    },
+    "/users/{userId}/keyboard_configs/{configId}": {
+      "schema": { "$ref": "#/entities/CloudKeyboardConfig" },
+      "description": "User's customized Persian/English keyboard presets."
+    },
+    "/users/{userId}/cloud_backups/{backupId}": {
+      "schema": { "$ref": "#/entities/CloudBackupSnapshot" },
+      "description": "User's automatic and manual cloud backup snapshots."
+    }
+  }
+}

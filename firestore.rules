@@ -1,0 +1,213 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHex(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isPastOrNow(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidLauncherState(data) {
+      return data.activeLauncherId is int && data.activeLauncherId >= 1 && data.activeLauncherId <= 500 &&
+             data.activeThemeId is int && data.activeThemeId >= 1 && data.activeThemeId <= 500 &&
+             data.activeWallpaperId is int && data.activeWallpaperId >= 1 && data.activeWallpaperId <= 500 &&
+             data.activeIconPackId is int && data.activeIconPackId >= 1 && data.activeIconPackId <= 500 &&
+             data.activeWidgetId is int && data.activeWidgetId >= 1 && data.activeWidgetId <= 500 &&
+             data.activeSoundId is int && data.activeSoundId >= 1 && data.activeSoundId <= 500 &&
+             data.activeKeyboardId is int && data.activeKeyboardId >= 1 && data.activeKeyboardId <= 500 &&
+             data.gridCols is int && data.gridCols >= 3 && data.gridCols <= 7 &&
+             data.gridRows is int && data.gridRows >= 4 && data.gridRows <= 8 &&
+             data.iconSizeDp is int && data.iconSizeDp >= 36 && data.iconSizeDp <= 68 &&
+             data.darkModePreference in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.languageCode in ['fa', 'en'] &&
+             data.autoBackupEnabled is bool &&
+             data.batterySaverEnabled is bool &&
+             data.showLabels is bool &&
+             data.dockStyle is string && data.dockStyle.size() <= 40 &&
+             data.folderStyle is string && data.folderStyle.size() <= 40 &&
+             data.transitionStyle is string && data.transitionStyle.size() <= 40 &&
+             data.badgeStyle is string && data.badgeStyle.size() <= 40 &&
+             data.quietHoursEnabled is bool;
+    }
+
+    function isValidCustomTheme(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             isValidHex(data.primaryHex) &&
+             isValidHex(data.secondaryHex) &&
+             isValidHex(data.surfaceHex) &&
+             isValidHex(data.backgroundHex) &&
+             data.cornerRadius is int && data.cornerRadius >= 0 && data.cornerRadius <= 40 &&
+             data.blurStrength is int && data.blurStrength >= 0 && data.blurStrength <= 100 &&
+             data.darkVariant is bool &&
+             (!('authorNote' in data) || (data.authorNote is string && data.authorNote.size() <= 160));
+    }
+
+    function isValidKeyboardConfig(data) {
+      return data.presetId is int && data.presetId >= 1 && data.presetId <= 500 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             isValidHex(data.backgroundHex) &&
+             isValidHex(data.keyHex) &&
+             isValidHex(data.accentKeyHex) &&
+             isValidHex(data.textHex) &&
+             isValidHex(data.borderHex) &&
+             data.heightDp is int && data.heightDp >= 180 && data.heightDp <= 340 &&
+             data.keyGapDp is int && data.keyGapDp >= 1 && data.keyGapDp <= 12 &&
+             data.cornerRadiusDp is int && data.cornerRadiusDp >= 0 && data.cornerRadiusDp <= 24 &&
+             data.fontScalePct is int && data.fontScalePct >= 75 && data.fontScalePct <= 140 &&
+             data.showNumberRow is bool &&
+             data.soundEnabled is bool &&
+             data.hapticEnabled is bool &&
+             data.persianLayout is bool;
+    }
+
+    function isValidBackupSnapshot(data) {
+      return data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+             data.launcherId is int && data.launcherId >= 1 && data.launcherId <= 500 &&
+             data.themeId is int && data.themeId >= 1 && data.themeId <= 500 &&
+             data.keyboardId is int && data.keyboardId >= 1 && data.keyboardId <= 500 &&
+             data.customThemeCount is int && data.customThemeCount >= 0 && data.customThemeCount <= 10000 &&
+             data.favoriteCount is int && data.favoriteCount >= 0 && data.favoriteCount <= 10000 &&
+             data.backupFormat is string && data.backupFormat.size() <= 20;
+    }
+
+    // --- User-Scoped Subcollections (Wildcard Isolation) ---
+    match /users/{userId}/launcher_state/{stateId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(stateId);
+      allow create: if isOwner(userId) && isValidId(stateId) &&
+        incoming().keys().hasAll([
+          'activeLauncherId', 'activeThemeId', 'activeWallpaperId', 'activeIconPackId',
+          'activeWidgetId', 'activeSoundId', 'activeKeyboardId', 'gridCols', 'gridRows',
+          'iconSizeDp', 'darkModePreference', 'languageCode', 'autoBackupEnabled',
+          'batterySaverEnabled', 'showLabels', 'dockStyle', 'folderStyle',
+          'transitionStyle', 'badgeStyle', 'quietHoursEnabled', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'activeLauncherId', 'activeThemeId', 'activeWallpaperId', 'activeIconPackId',
+          'activeWidgetId', 'activeSoundId', 'activeKeyboardId', 'gridCols', 'gridRows',
+          'iconSizeDp', 'darkModePreference', 'languageCode', 'autoBackupEnabled',
+          'batterySaverEnabled', 'showLabels', 'dockStyle', 'folderStyle',
+          'transitionStyle', 'badgeStyle', 'quietHoursEnabled', 'createdAt', 'updatedAt'
+        ]) &&
+        isPastOrNow(incoming().createdAt) &&
+        isPastOrNow(incoming().updatedAt) &&
+        isValidLauncherState(incoming());
+      allow update: if isOwner(userId) && isValidId(stateId) &&
+        isValidLauncherState(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isPastOrNow(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeLauncherId', 'activeThemeId', 'activeWallpaperId', 'activeIconPackId',
+          'activeWidgetId', 'activeSoundId', 'activeKeyboardId', 'gridCols', 'gridRows',
+          'iconSizeDp', 'darkModePreference', 'languageCode', 'autoBackupEnabled',
+          'batterySaverEnabled', 'showLabels', 'dockStyle', 'folderStyle',
+          'transitionStyle', 'badgeStyle', 'quietHoursEnabled', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(stateId);
+    }
+
+    match /users/{userId}/custom_themes/{themeId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(themeId);
+      allow create: if isOwner(userId) && isValidId(themeId) &&
+        incoming().keys().hasAll([
+          'name', 'primaryHex', 'secondaryHex', 'surfaceHex', 'backgroundHex',
+          'cornerRadius', 'blurStrength', 'darkVariant', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'name', 'primaryHex', 'secondaryHex', 'surfaceHex', 'backgroundHex',
+          'cornerRadius', 'blurStrength', 'darkVariant', 'authorNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isPastOrNow(incoming().createdAt) &&
+        isPastOrNow(incoming().updatedAt) &&
+        isValidCustomTheme(incoming());
+      allow update: if isOwner(userId) && isValidId(themeId) &&
+        isValidCustomTheme(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isPastOrNow(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'primaryHex', 'secondaryHex', 'surfaceHex', 'backgroundHex',
+          'cornerRadius', 'blurStrength', 'darkVariant', 'authorNote', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(themeId);
+    }
+
+    match /users/{userId}/keyboard_configs/{configId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(configId);
+      allow create: if isOwner(userId) && isValidId(configId) &&
+        incoming().keys().hasAll([
+          'presetId', 'name', 'backgroundHex', 'keyHex', 'accentKeyHex', 'textHex',
+          'borderHex', 'heightDp', 'keyGapDp', 'cornerRadiusDp', 'fontScalePct',
+          'showNumberRow', 'soundEnabled', 'hapticEnabled', 'persianLayout',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'presetId', 'name', 'backgroundHex', 'keyHex', 'accentKeyHex', 'textHex',
+          'borderHex', 'heightDp', 'keyGapDp', 'cornerRadiusDp', 'fontScalePct',
+          'showNumberRow', 'soundEnabled', 'hapticEnabled', 'persianLayout',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isPastOrNow(incoming().createdAt) &&
+        isPastOrNow(incoming().updatedAt) &&
+        isValidKeyboardConfig(incoming());
+      allow update: if isOwner(userId) && isValidId(configId) &&
+        isValidKeyboardConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        isPastOrNow(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'presetId', 'name', 'backgroundHex', 'keyHex', 'accentKeyHex', 'textHex',
+          'borderHex', 'heightDp', 'keyGapDp', 'cornerRadiusDp', 'fontScalePct',
+          'showNumberRow', 'soundEnabled', 'hapticEnabled', 'persianLayout', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(configId);
+    }
+
+    match /users/{userId}/cloud_backups/{backupId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(backupId);
+      allow create: if isOwner(userId) && isValidId(backupId) &&
+        incoming().keys().hasAll([
+          'label', 'launcherId', 'themeId', 'keyboardId',
+          'customThemeCount', 'favoriteCount', 'backupFormat', 'createdAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'label', 'launcherId', 'themeId', 'keyboardId',
+          'customThemeCount', 'favoriteCount', 'backupFormat', 'createdAt'
+        ]) &&
+        isPastOrNow(incoming().createdAt) &&
+        isValidBackupSnapshot(incoming());
+      allow update: if false;
+      allow delete: if isOwner(userId) && isValidId(backupId);
+    }
+  }
+}
