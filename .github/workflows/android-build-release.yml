@@ -40,25 +40,17 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare CI debug signing configuration
+      - name: Generate CI debug keystore
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path("app/build.gradle.kts")
-          content = path.read_text()
-          old = '''    create("debugConfig") {
-            storeFile = file("${rootDir}/debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-          }'''
-          new = '''    create("debugConfig") {
-            initWith(getByName("debug"))
-          }'''
-          if old not in content:
-              raise SystemExit("Expected debug signing block was not found; refusing to alter the build configuration.")
-          path.write_text(content.replace(old, new, 1))
-          PY
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
@@ -91,6 +83,6 @@ jobs:
 
             - Build variant: Debug
             - APK: app-debug.apk
-            - Signing: Android debug keystore (for testing / sideloading)
+            - Signing: temporary Android debug keystore (for testing / sideloading)
             - This APK is not a Play Store production-signed release.
           files: app/build/outputs/apk/debug/app-debug.apk
