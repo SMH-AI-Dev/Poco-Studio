@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.ui.LocalStudioStrings
 import com.example.ui.theme.BioCardCoral
 import com.example.ui.theme.BioCardCyan
 import com.example.ui.theme.BioCardGold
@@ -106,6 +107,7 @@ fun AboutScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val s = LocalStudioStrings.current
     var revealed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -364,7 +366,7 @@ fun AboutScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "درباره سازنده و چشم‌انداز ما",
+                        text = s.aboutHeading,
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
@@ -412,7 +414,7 @@ fun AboutScreen(
                                     )
                             )
                             Text(
-                                text = "«هر صفحه‌ای که می‌سازید، امضای خلاقیت شماست؛ باور داریم فناوری وقتی زیباترین شکل خود را پیدا می‌کند که سرعت، سادگی و ذوق انسانی را در کنار هم بیاورد. با اعتمادبه‌نفس رؤیاهایتان را طراحی کنید، یاد بگیرید و آینده را رنگ بزنید — شما شایسته بهترین تجربه‌ها هستید.»",
+                                text = s.aboutInspiring,
                                 fontFamily = VazirmatnFamily,
                                 fontSize = 15.sp,
                                 lineHeight = 27.sp,

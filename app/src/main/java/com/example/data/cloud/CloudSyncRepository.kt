@@ -411,4 +411,64 @@ class CloudSyncRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun fetchLauncherState(): Result<CloudLauncherState?> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/launcher_state/current"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid)
+                .collection("launcher_state").document("current")
+            docPath = docRef.path
+            val snap = docRef.get().await()
+            val state = if (snap.exists()) {
+                snap.toObject(CloudLauncherState::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            } else null
+            Result.success(state)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchKeyboardConfig(): Result<CloudKeyboardConfig?> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/keyboard_configs/active"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid)
+                .collection("keyboard_configs").document("active")
+            docPath = docRef.path
+            val snap = docRef.get().await()
+            val kb = if (snap.exists()) {
+                snap.toObject(CloudKeyboardConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            } else null
+            Result.success(kb)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchCloudThemesOnce(): Result<List<CloudCustomTheme>> {
+        var colPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/custom_themes"
+        return try {
+            val uid = requireUserId()
+            colPath = "users/$uid/custom_themes"
+            val snap = db.collection("users").document(uid)
+                .collection("custom_themes").get().await()
+            val themes = snap.toObjects(
+                CloudCustomTheme::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+            Result.success(themes)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, colPath)
+            Result.failure(e)
+        }
+    }
 }

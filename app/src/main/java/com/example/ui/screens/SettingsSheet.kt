@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -26,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -43,6 +45,7 @@ import androidx.core.content.ContextCompat
 import com.example.model.DarkModePreference
 import com.example.model.LauncherConfig
 import com.example.model.NotificationSettings
+import com.example.ui.LocalStudioStrings
 import com.example.ui.components.toPersianDigits
 
 @Composable
@@ -52,9 +55,11 @@ fun SettingsSheetContent(
     onSetDarkMode: (DarkModePreference) -> Unit,
     onSetLanguage: (String) -> Unit,
     onUpdateConfig: ((LauncherConfig) -> LauncherConfig, String?) -> Unit,
-    onUpdateNotifications: (NotificationSettings) -> Unit
+    onUpdateNotifications: (NotificationSettings) -> Unit,
+    onReplayOnboarding: () -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalStudioStrings.current
     var notifGranted by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -74,20 +79,20 @@ fun SettingsSheetContent(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("تنظیمات پیشرفته Poco Studio", style = MaterialTheme.typography.headlineMedium)
+        Text(s.settingsTitle, style = MaterialTheme.typography.headlineMedium)
 
         // Dark / Light / Auto
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Text("حالت تاریک / روشن خودکار", style = MaterialTheme.typography.titleMedium)
+            Text(s.darkModeSection, style = MaterialTheme.typography.titleMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DarkModePreference.entries.forEach { mode ->
                 FilterChip(
                     selected = config.darkModePreference == mode,
                     onClick = { onSetDarkMode(mode) },
-                    label = { Text(mode.labelFa) }
+                    label = { Text(if (s.isEn) mode.labelEn else mode.labelFa) }
                 )
             }
         }
@@ -96,13 +101,13 @@ fun SettingsSheetContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Language, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.width(8.dp))
-            Text("زبان و جهت رابط کاربری", style = MaterialTheme.typography.titleMedium)
+            Text(s.languageSection, style = MaterialTheme.typography.titleMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = config.languageCode == "fa",
                 onClick = { onSetLanguage("fa") },
-                label = { Text("فارسی (راست‌به‌چپ)") }
+                label = { Text("فارسی (RTL)") }
             )
             FilterChip(
                 selected = config.languageCode == "en",
@@ -117,7 +122,7 @@ fun SettingsSheetContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(8.dp))
-            Text("مدیریت پیشرفته اعلان‌ها", style = MaterialTheme.typography.titleMedium)
+            Text(s.notificationsSection, style = MaterialTheme.typography.titleMedium)
         }
 
         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -132,41 +137,42 @@ fun SettingsSheetContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("مجوز اعلان اندروید غیرفعال است", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text(s.notifDisabledWarning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     Button(onClick = { permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                        Text("فعال‌سازی")
+                        Text(s.enableBtn)
                     }
                 }
             }
         }
 
-        SettingSwitch("نقطه نشان روی آیکون‌ها", notifications.badgeDotsEnabled) {
+        SettingSwitch(s.notifBadgeDots, notifications.badgeDotsEnabled) {
             onUpdateNotifications(notifications.copy(badgeDotsEnabled = it))
         }
-        SettingSwitch("شمارشگر عددی اعلان‌ها", notifications.numericBadgeEnabled) {
+        SettingSwitch(s.notifNumeric, notifications.numericBadgeEnabled) {
             onUpdateNotifications(notifications.copy(numericBadgeEnabled = it))
         }
-        SettingSwitch("بنر شناور هوشمند", notifications.floatingBannerEnabled) {
+        SettingSwitch(s.notifFloatingBanner, notifications.floatingBannerEnabled) {
             onUpdateNotifications(notifications.copy(floatingBannerEnabled = it))
         }
-        SettingSwitch("پیش‌نمایش محتوا روی صفحه قفل", notifications.lockPreviewEnabled) {
+        SettingSwitch(s.notifLockPreview, notifications.lockPreviewEnabled) {
             onUpdateNotifications(notifications.copy(lockPreviewEnabled = it))
         }
-        SettingSwitch("نور لبه (Edge Pulse) برای اعلان", notifications.edgePulseVisual) {
+        SettingSwitch(s.notifEdgePulse, notifications.edgePulseVisual) {
             onUpdateNotifications(notifications.copy(edgePulseVisual = it))
         }
-        SettingSwitch("هشدار انتشار تم‌های جدید", notifications.themeUpdateAlerts) {
+        SettingSwitch(s.notifThemeAlerts, notifications.themeUpdateAlerts) {
             onUpdateNotifications(notifications.copy(themeUpdateAlerts = it))
         }
-        SettingSwitch("گزارش وضعیت پشتیبان ابری", notifications.backupStatusAlerts) {
+        SettingSwitch(s.notifBackupAlerts, notifications.backupStatusAlerts) {
             onUpdateNotifications(notifications.copy(backupStatusAlerts = it))
         }
-        SettingSwitch("ساعات سکوت خودکار", notifications.quietHoursEnabled) {
+        SettingSwitch(s.notifQuietHours, notifications.quietHoursEnabled) {
             onUpdateNotifications(notifications.copy(quietHoursEnabled = it))
         }
         if (notifications.quietHoursEnabled) {
             Text(
-                "شروع سکوت: ساعت ${toPersianDigits(notifications.quietStartHour)}:۰۰ تا ${toPersianDigits(notifications.quietEndHour)}:۰۰",
+                if (s.isEn) "Quiet hours: ${notifications.quietStartHour}:00 to ${notifications.quietEndHour}:00"
+                else "شروع سکوت: ساعت ${toPersianDigits(notifications.quietStartHour)}:۰۰ تا ${toPersianDigits(notifications.quietEndHour)}:۰۰",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary
             )
@@ -184,13 +190,24 @@ fun SettingsSheetContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
             Spacer(Modifier.width(8.dp))
-            Text("عملکرد، باتری و پشتیبان", style = MaterialTheme.typography.titleMedium)
+            Text(s.perfSection, style = MaterialTheme.typography.titleMedium)
         }
-        SettingSwitch("حالت ذخیره باتری پیشرفته", config.batterySaverEnabled) { v ->
-            onUpdateConfig({ it.copy(batterySaverEnabled = v) }, "حالت ذخیره باتری: $v")
+        SettingSwitch(s.batterySaverSetting, config.batterySaverEnabled) { v ->
+            onUpdateConfig({ it.copy(batterySaverEnabled = v) }, "Battery saver: $v")
         }
-        SettingSwitch("پشتیبان‌گیری خودکار ابری", config.autoBackupEnabled) { v ->
-            onUpdateConfig({ it.copy(autoBackupEnabled = v) }, "پشتیبان خودکار: $v")
+        SettingSwitch(s.autoBackupSetting, config.autoBackupEnabled) { v ->
+            onUpdateConfig({ it.copy(autoBackupEnabled = v) }, "Auto backup: $v")
+        }
+
+        OutlinedButton(
+            onClick = onReplayOnboarding,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(s.replayOnboarding)
         }
 
         Spacer(Modifier.height(24.dp))

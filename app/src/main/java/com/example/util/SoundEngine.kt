@@ -26,13 +26,20 @@ object SoundEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private const val SAMPLE_RATE = 22050
 
-    fun playPreset(preset: SoundPreset) {
+    fun playPreset(
+        preset: SoundPreset,
+        volume: Float = 0.75f,
+        pitchScale: Float = 1.0f
+    ) {
+        if (volume <= 0.01f) return
         scope.launch {
             try {
+                val safeVol = volume.coerceIn(0f, 1f)
+                val safePitch = pitchScale.coerceIn(0.5f, 2.0f)
                 val durationMs = preset.durationMs.coerceIn(20, 140)
                 val numSamples = (SAMPLE_RATE * durationMs) / 1000
                 val samples = ShortArray(numSamples)
-                val freq = preset.frequencyHz.toDouble()
+                val freq = preset.frequencyHz.toDouble() * safePitch
                 for (i in 0 until numSamples) {
                     val t = i.toDouble() / SAMPLE_RATE
                     val progress = i.toDouble() / numSamples
@@ -45,7 +52,7 @@ object SoundEngine {
                     }
                     val base = sin(2.0 * PI * freq * t)
                     val harmonic = sin(2.0 * PI * freq * (1.5 + preset.harmonicMix) * t) * preset.harmonicMix
-                    val value = ((base + harmonic) * envelope * 0.45 * Short.MAX_VALUE).toInt()
+                    val value = ((base + harmonic) * envelope * 0.55 * safeVol * Short.MAX_VALUE).toInt()
                         .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                     samples[i] = value.toShort()
                 }

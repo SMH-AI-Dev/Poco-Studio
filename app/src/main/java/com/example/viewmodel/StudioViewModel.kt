@@ -19,12 +19,16 @@ import com.example.model.DarkModePreference
 import com.example.model.DeviceTelemetry
 import com.example.model.KeyboardEditorState
 import com.example.model.KeyboardPreset
+import com.example.model.KeyboardSnippet
 import com.example.model.LauncherConfig
 import com.example.model.LauncherPreset
+import com.example.model.LauncherProfile
 import com.example.model.NotificationSettings
+import com.example.model.RecentHistoryItem
 import com.example.model.SoundPreset
 import com.example.util.DeviceTelemetryProvider
 import com.example.util.SoundEngine
+import kotlin.random.Random
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -68,6 +72,9 @@ class StudioViewModel(
     val lastSyncMs: StateFlow<Long> = prefs.lastSyncMsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 0L)
 
+    val onboardingDone: StateFlow<Boolean?> = prefs.onboardingDoneFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+
     val customThemes: StateFlow<List<CustomThemeEntity>> = dao.observeCustomThemes()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
@@ -79,6 +86,21 @@ class StudioViewModel(
 
     val savedKeyboards: StateFlow<List<SavedKeyboardEntity>> = dao.observeSavedKeyboards()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val savedProfiles: StateFlow<List<LauncherProfile>> = prefs.savedProfilesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), LauncherProfile.starterProfiles)
+
+    val soundVolumePct: StateFlow<Int> = prefs.soundVolumePctFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 80)
+
+    val soundPitchPct: StateFlow<Int> = prefs.soundPitchPctFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), 100)
+
+    val recentHistory: StateFlow<List<RecentHistoryItem>> = prefs.recentHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val keyboardSnippets: StateFlow<List<KeyboardSnippet>> = prefs.keyboardSnippetsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), KeyboardSnippet.starters)
 
     private val _telemetry = MutableStateFlow(DeviceTelemetryProvider.read(context))
     val telemetry: StateFlow<DeviceTelemetry> = _telemetry.asStateFlow()
@@ -94,6 +116,9 @@ class StudioViewModel(
 
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private val _isRestoring = MutableStateFlow(false)
+    val isRestoring: StateFlow<Boolean> = _isRestoring.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()
@@ -183,6 +208,7 @@ class StudioViewModel(
         )
         saveConfigInternal(updated)
         applyKeyboardPreset(CatalogFactory.keyboardById(preset.keyboardId), log = false)
+        recordRecent(CatalogKind.LAUNCHERS, preset.id, preset.nameFa)
         logActivity("launcher", "اعمال ${preset.nameFa}", "شبکه ${preset.gridCols}×${preset.gridRows} • تم #${preset.themeId}")
         toast("لانچر ${preset.nameFa} اعمال شد")
     }
@@ -191,6 +217,7 @@ class StudioViewModel(
         _activeCustomTheme.value = null
         val updated = launcherConfig.value.copy(activeThemeId = themeId)
         saveConfigInternal(updated)
+        recordRecent(CatalogKind.THEMES, themeId, nameFa)
         logActivity("theme", "تغییر تم", nameFa)
         toast("$nameFa فعال شد")
     }
@@ -203,32 +230,209 @@ class StudioViewModel(
 
     fun applyWallpaper(id: Int, nameFa: String) {
         saveConfigInternal(launcherConfig.value.copy(activeWallpaperId = id))
+        recordRecent(CatalogKind.WALLPAPERS, id, nameFa)
         logActivity("wallpaper", "تغییر تصویر زمینه", nameFa)
         toast("$nameFa روی پیش‌نمایش اعمال شد")
     }
 
     fun applyIconPack(id: Int, nameFa: String) {
         saveConfigInternal(launcherConfig.value.copy(activeIconPackId = id))
+        recordRecent(CatalogKind.ICONS, id, nameFa)
         logActivity("icon", "تغییر پک آیکون", nameFa)
         toast("$nameFa اعمال شد")
     }
 
     fun applyWidget(id: Int, nameFa: String) {
         saveConfigInternal(launcherConfig.value.copy(activeWidgetId = id))
+        recordRecent(CatalogKind.WIDGETS, id, nameFa)
         logActivity("widget", "تغییر ویجت خانه", nameFa)
         toast("$nameFa روی صفحه خانه قرار گرفت")
     }
 
     fun applyAndPlaySound(preset: SoundPreset) {
         saveConfigInternal(launcherConfig.value.copy(activeSoundId = preset.id))
-        SoundEngine.playPreset(preset)
+        recordRecent(CatalogKind.SOUNDS, preset.id, preset.nameFa)
+        SoundEngine.playPreset(
+            preset = preset,
+            volume = soundVolumePct.value / 100f,
+            pitchScale = soundPitchPct.value / 100f
+        )
         logActivity("sound", "انتخاب افکت صوتی", preset.nameFa)
+    }
+
+    fun applyCatalogItemByKind(kind: CatalogKind, itemId: Int, name: String) {
+        when (kind) {
+            CatalogKind.LAUNCHERS -> applyLauncherPreset(CatalogFactory.launcherById(itemId))
+            CatalogKind.THEMES -> applyTheme(itemId, name)
+            CatalogKind.WALLPAPERS -> applyWallpaper(itemId, name)
+            CatalogKind.ICONS -> applyIconPack(itemId, name)
+            CatalogKind.WIDGETS -> applyWidget(itemId, name)
+            CatalogKind.SOUNDS -> applyAndPlaySound(CatalogFactory.soundById(itemId))
+        }
+    }
+
+    fun clearRecentHistory() {
+        viewModelScope.launch {
+            prefs.saveRecentHistory(emptyList())
+            toast("تاریخچه اخیر پاک شد")
+        }
+    }
+
+    private fun recordRecent(kind: CatalogKind, itemId: Int, name: String) {
+        val current = recentHistory.value.filterNot { it.kind == kind && it.itemId == itemId }
+        val updated = (listOf(RecentHistoryItem(kind, itemId, name)) + current).take(RecentHistoryItem.MAX_ITEMS)
+        viewModelScope.launch { prefs.saveRecentHistory(updated) }
+    }
+
+    fun smartShuffleSetup(mode: String) {
+        _activeCustomTheme.value = null
+        val cur = launcherConfig.value
+        val next = when (mode) {
+            "oled" -> {
+                val darkThemes = CatalogFactory.themes.filter { it.darkVariant }
+                val chosenTheme = darkThemes.random()
+                val chosenLauncher = CatalogFactory.launchers.random()
+                cur.copy(
+                    activeLauncherId = chosenLauncher.id,
+                    activeThemeId = chosenTheme.id,
+                    activeWallpaperId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    activeIconPackId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    activeWidgetId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    darkModePreference = DarkModePreference.DARK,
+                    batterySaverEnabled = true,
+                    dockStyle = "مینیمال شفاف",
+                    badgeStyle = "نقطه رنگی"
+                )
+            }
+            "gaming" -> {
+                val gamingLaunchers = CatalogFactory.launchers.filter { it.categoryFa == "گیمینگ" || it.categoryFa == "نئون" }
+                val chosenLauncher = gamingLaunchers.randomOrNull() ?: CatalogFactory.launchers.random()
+                cur.copy(
+                    activeLauncherId = chosenLauncher.id,
+                    activeThemeId = chosenLauncher.themeId,
+                    activeWallpaperId = chosenLauncher.wallpaperId,
+                    activeIconPackId = chosenLauncher.iconPackId,
+                    activeWidgetId = chosenLauncher.widgetId,
+                    gridCols = 5,
+                    showLabels = false,
+                    dockStyle = "حاشیه‌نورانی",
+                    transitionStyle = "مکعب سه‌بعدی",
+                    badgeStyle = "حلقه نورانی",
+                    darkModePreference = DarkModePreference.DARK,
+                    batterySaverEnabled = false
+                )
+            }
+            else -> {
+                val chosenLauncher = CatalogFactory.launchers.random()
+                cur.copy(
+                    activeLauncherId = chosenLauncher.id,
+                    activeThemeId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    activeWallpaperId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    activeIconPackId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    activeWidgetId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1),
+                    activeSoundId = Random.nextInt(1, CatalogFactory.CATALOG_SIZE + 1)
+                )
+            }
+        }
+        saveConfigInternal(next)
+        val launcher = CatalogFactory.launcherById(next.activeLauncherId)
+        recordRecent(CatalogKind.LAUNCHERS, launcher.id, launcher.nameFa)
+        logActivity("launcher", "چیدمان تصادفی هوشمند", "حالت: $mode")
+        toast("چیدمان هوشمند جدید اعمال شد")
+    }
+
+    fun importProfile(profile: LauncherProfile) {
+        val updated = listOf(profile) + savedProfiles.value
+        viewModelScope.launch { prefs.saveProfiles(updated) }
+        applyProfile(profile)
+    }
+
+    fun addKeyboardSnippet(rawText: String) {
+        val clean = rawText.trim().take(120)
+        if (clean.isEmpty()) return
+        val existing = keyboardSnippets.value
+        if (existing.any { it.text == clean }) {
+            toast("این عبارت قبلاً ذخیره شده است")
+            return
+        }
+        val updated = listOf(KeyboardSnippet("sn_${System.currentTimeMillis()}", clean, isStarter = false)) + existing
+        viewModelScope.launch {
+            prefs.saveKeyboardSnippets(updated)
+            toast("در نوار عبارت‌های سریع ذخیره شد")
+        }
+    }
+
+    fun deleteKeyboardSnippet(id: String) {
+        val updated = keyboardSnippets.value.filterNot { it.id == id && !it.isStarter }
+        viewModelScope.launch { prefs.saveKeyboardSnippets(updated) }
+    }
+
+    fun setSoundVolumePct(pct: Int) {
+        viewModelScope.launch { prefs.setSoundVolumePct(pct) }
+    }
+
+    fun setSoundPitchPct(pct: Int) {
+        viewModelScope.launch { prefs.setSoundPitchPct(pct) }
+    }
+
+    fun saveCurrentProfile(name: String) {
+        val clean = name.trim().ifBlank { "پروفایل من" }.take(40)
+        val profile = LauncherProfile.fromConfig(
+            id = "prof_${System.currentTimeMillis()}",
+            name = clean,
+            config = launcherConfig.value
+        )
+        val updated = listOf(profile) + savedProfiles.value
+        viewModelScope.launch {
+            prefs.saveProfiles(updated)
+            logActivity("launcher", "ذخیره پروفایل لانچر", clean)
+            toast("پروفایل «$clean» ذخیره شد")
+        }
+    }
+
+    fun applyProfile(profile: LauncherProfile) {
+        _activeCustomTheme.value = null
+        val updated = launcherConfig.value.copy(
+            activeLauncherId = profile.activeLauncherId,
+            activeThemeId = profile.activeThemeId,
+            activeWallpaperId = profile.activeWallpaperId,
+            activeIconPackId = profile.activeIconPackId,
+            activeWidgetId = profile.activeWidgetId,
+            activeSoundId = profile.activeSoundId,
+            activeKeyboardId = profile.activeKeyboardId,
+            gridCols = profile.gridCols,
+            gridRows = profile.gridRows,
+            iconSizeDp = profile.iconSizeDp,
+            showLabels = profile.showLabels,
+            dockStyle = profile.dockStyle,
+            folderStyle = profile.folderStyle,
+            transitionStyle = profile.transitionStyle,
+            badgeStyle = profile.badgeStyle,
+            darkModePreference = profile.darkModePreference,
+            batterySaverEnabled = profile.batterySaverEnabled
+        )
+        saveConfigInternal(updated)
+        applyKeyboardPreset(CatalogFactory.keyboardById(profile.activeKeyboardId), log = false)
+        logActivity("launcher", "اعمال پروفایل", profile.name)
+        toast("پروفایل «${profile.name}» اعمال شد")
+    }
+
+    fun deleteProfile(id: String) {
+        val updated = savedProfiles.value.filterNot { it.id == id }
+        viewModelScope.launch {
+            prefs.saveProfiles(if (updated.isEmpty()) LauncherProfile.starterProfiles else updated)
+            toast("پروفایل حذف شد")
+        }
     }
 
     fun playKeyFeedback() {
         val kb = keyboardState.value
         if (kb.soundEnabled) {
-            SoundEngine.playPreset(CatalogFactory.soundById(launcherConfig.value.activeSoundId))
+            SoundEngine.playPreset(
+                preset = CatalogFactory.soundById(launcherConfig.value.activeSoundId),
+                volume = soundVolumePct.value / 100f,
+                pitchScale = soundPitchPct.value / 100f
+            )
         }
         if (kb.hapticEnabled) {
             SoundEngine.vibrateLight(context)
@@ -372,6 +576,54 @@ class StudioViewModel(
         }
     }
 
+    fun updateCustomTheme(
+        id: String,
+        name: String,
+        primaryHex: String,
+        secondaryHex: String,
+        surfaceHex: String,
+        backgroundHex: String,
+        cornerRadius: Int,
+        blurStrength: Int,
+        darkVariant: Boolean,
+        note: String
+    ) {
+        val existingCreatedAt = customThemes.value.firstOrNull { it.id == id }?.createdAtMs ?: System.currentTimeMillis()
+        val entity = CustomThemeEntity(
+            id = id,
+            name = name.trim().ifBlank { "تم دلخواه من" }.take(60),
+            primaryHex = primaryHex,
+            secondaryHex = secondaryHex,
+            surfaceHex = surfaceHex,
+            backgroundHex = backgroundHex,
+            cornerRadius = cornerRadius,
+            blurStrength = blurStrength,
+            darkVariant = darkVariant,
+            authorNote = note.trim().take(160),
+            createdAtMs = existingCreatedAt
+        )
+        viewModelScope.launch {
+            dao.insertCustomTheme(entity)
+            _activeCustomTheme.value = entity
+            if (signedInUid != null && launcherConfig.value.autoBackupEnabled) {
+                cloudRepo.syncCustomTheme(
+                    themeId = entity.id,
+                    name = entity.name,
+                    primaryHex = entity.primaryHex,
+                    secondaryHex = entity.secondaryHex,
+                    surfaceHex = entity.surfaceHex,
+                    backgroundHex = entity.backgroundHex,
+                    cornerRadius = entity.cornerRadius,
+                    blurStrength = entity.blurStrength,
+                    darkVariant = entity.darkVariant,
+                    authorNote = entity.authorNote
+                )
+            }
+            logActivity("theme", "ویرایش تم سفارشی", entity.name)
+            toast("تغییرات تم «${entity.name}» ذخیره شد")
+        }
+    }
+
     fun deleteCustomTheme(id: String) {
         viewModelScope.launch {
             dao.deleteCustomTheme(id)
@@ -444,6 +696,179 @@ class StudioViewModel(
                     ?: "خطا در همگام‌سازی"
                 toast("خطا در اتصال ابری: $msg")
             }
+        }
+    }
+
+    fun restoreAllFromCloud() {
+        if (signedInUid.isNullOrBlank()) {
+            toast("ابتدا با حساب گوگل وارد شوید")
+            return
+        }
+        viewModelScope.launch {
+            _isRestoring.value = true
+            val stateRes = cloudRepo.fetchLauncherState()
+            val kbRes = cloudRepo.fetchKeyboardConfig()
+            val themesRes = cloudRepo.fetchCloudThemesOnce()
+            var restoredCount = 0
+
+            stateRes.getOrNull()?.let { cloud ->
+                val darkPref = DarkModePreference.entries.firstOrNull { it.name == cloud.darkModePreference }
+                    ?: DarkModePreference.DARK
+                val nextConfig = LauncherConfig(
+                    activeLauncherId = cloud.activeLauncherId.toInt().coerceIn(1, 500),
+                    activeThemeId = cloud.activeThemeId.toInt().coerceIn(1, 500),
+                    activeWallpaperId = cloud.activeWallpaperId.toInt().coerceIn(1, 500),
+                    activeIconPackId = cloud.activeIconPackId.toInt().coerceIn(1, 500),
+                    activeWidgetId = cloud.activeWidgetId.toInt().coerceIn(1, 500),
+                    activeSoundId = cloud.activeSoundId.toInt().coerceIn(1, 500),
+                    activeKeyboardId = cloud.activeKeyboardId.toInt().coerceIn(1, 500),
+                    gridCols = cloud.gridCols.toInt().coerceIn(3, 7),
+                    gridRows = cloud.gridRows.toInt().coerceIn(4, 8),
+                    iconSizeDp = cloud.iconSizeDp.toInt().coerceIn(36, 68),
+                    showLabels = cloud.showLabels,
+                    dockStyle = cloud.dockStyle.ifBlank { "شیشه‌ای شناور" },
+                    folderStyle = cloud.folderStyle.ifBlank { "شبکه‌ای مدرن" },
+                    transitionStyle = cloud.transitionStyle.ifBlank { "لغزش ابریشمی" },
+                    badgeStyle = cloud.badgeStyle.ifBlank { "عددی هوشمند" },
+                    darkModePreference = darkPref,
+                    languageCode = if (cloud.languageCode == "en") "en" else "fa",
+                    autoBackupEnabled = cloud.autoBackupEnabled,
+                    batterySaverEnabled = cloud.batterySaverEnabled
+                )
+                prefs.saveLauncherConfig(nextConfig)
+                restoredCount++
+            }
+
+            kbRes.getOrNull()?.let { cloudKb ->
+                val current = keyboardState.value
+                prefs.saveKeyboardState(
+                    current.copy(
+                        presetId = cloudKb.presetId.toInt().coerceIn(1, 500),
+                        name = cloudKb.name.ifBlank { current.name },
+                        backgroundHex = cloudKb.backgroundHex,
+                        keyHex = cloudKb.keyHex,
+                        accentKeyHex = cloudKb.accentKeyHex,
+                        textHex = cloudKb.textHex,
+                        borderHex = cloudKb.borderHex,
+                        heightDp = cloudKb.heightDp.toInt().coerceIn(180, 340),
+                        keyGapDp = cloudKb.keyGapDp.toInt().coerceIn(1, 12),
+                        cornerRadiusDp = cloudKb.cornerRadiusDp.toInt().coerceIn(0, 24),
+                        fontScalePct = cloudKb.fontScalePct.toInt().coerceIn(75, 140),
+                        showNumberRow = cloudKb.showNumberRow,
+                        soundEnabled = cloudKb.soundEnabled,
+                        hapticEnabled = cloudKb.hapticEnabled,
+                        persianLayout = cloudKb.persianLayout
+                    )
+                )
+                restoredCount++
+            }
+
+            val pulledThemes = themesRes.getOrNull().orEmpty()
+            pulledThemes.forEach { t ->
+                dao.insertCustomTheme(
+                    CustomThemeEntity(
+                        id = t.id.ifBlank { "ct_${System.currentTimeMillis()}" },
+                        name = t.name,
+                        primaryHex = t.primaryHex,
+                        secondaryHex = t.secondaryHex,
+                        surfaceHex = t.surfaceHex,
+                        backgroundHex = t.backgroundHex,
+                        cornerRadius = t.cornerRadius.toInt(),
+                        blurStrength = t.blurStrength.toInt(),
+                        darkVariant = t.darkVariant,
+                        authorNote = t.authorNote,
+                        createdAtMs = t.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                    )
+                )
+            }
+            if (pulledThemes.isNotEmpty()) restoredCount++
+
+            _isRestoring.value = false
+            if (restoredCount > 0) {
+                prefs.setLastSyncMs(System.currentTimeMillis())
+                logActivity("cloud", "بازیابی موفق از ابر", "${pulledThemes.size} تم سفارشی و تنظیمات")
+                toast("بازیابی کامل از ابر با موفقیت انجام شد")
+            } else {
+                val err = stateRes.exceptionOrNull()?.localizedMessage
+                    ?: kbRes.exceptionOrNull()?.localizedMessage
+                if (err != null) toast("خطا در بازیابی ابری: $err")
+                else toast("هنوز داده‌ای در فضای ابری ذخیره نشده است")
+            }
+        }
+    }
+
+    fun restoreBackupSnapshot(snapshot: CloudBackupSnapshot) {
+        viewModelScope.launch {
+            _isRestoring.value = true
+            _activeCustomTheme.value = null
+            val preset = CatalogFactory.launcherById(snapshot.launcherId.toInt())
+            val nextConfig = launcherConfig.value.copy(
+                activeLauncherId = preset.id,
+                activeThemeId = snapshot.themeId.toInt().coerceIn(1, 500),
+                activeWallpaperId = preset.wallpaperId,
+                activeIconPackId = preset.iconPackId,
+                activeWidgetId = preset.widgetId,
+                activeSoundId = preset.soundId,
+                activeKeyboardId = snapshot.keyboardId.toInt().coerceIn(1, 500),
+                gridCols = preset.gridCols,
+                gridRows = preset.gridRows,
+                iconSizeDp = preset.iconSizeDp
+            )
+            prefs.saveLauncherConfig(nextConfig)
+            applyKeyboardPreset(CatalogFactory.keyboardById(snapshot.keyboardId.toInt()), log = false)
+            _isRestoring.value = false
+            logActivity("cloud", "بازیابی نسخه پشتیبان", snapshot.label)
+            toast("نسخه «${snapshot.label}» بازیابی شد")
+        }
+    }
+
+    fun loadSavedKeyboard(entity: SavedKeyboardEntity) {
+        val style = com.example.model.KeyVisualStyle.entries.firstOrNull { it.name == entity.visualStyle }
+            ?: com.example.model.KeyVisualStyle.GLASS
+        val next = KeyboardEditorState(
+            presetId = entity.presetId,
+            name = entity.name,
+            visualStyle = style,
+            backgroundHex = entity.backgroundHex,
+            keyHex = entity.keyHex,
+            accentKeyHex = entity.accentKeyHex,
+            textHex = entity.textHex,
+            borderHex = entity.borderHex,
+            heightDp = entity.heightDp,
+            keyGapDp = entity.keyGapDp,
+            cornerRadiusDp = entity.cornerRadiusDp,
+            fontScalePct = entity.fontScalePct,
+            showNumberRow = entity.showNumberRow,
+            soundEnabled = entity.soundEnabled,
+            hapticEnabled = entity.hapticEnabled,
+            persianLayout = entity.persianLayout
+        )
+        viewModelScope.launch {
+            prefs.saveKeyboardState(next)
+            prefs.saveLauncherConfig(launcherConfig.value.copy(activeKeyboardId = entity.presetId))
+        }
+        logActivity("keyboard", "بارگذاری کیبورد ذخیره‌شده", entity.name)
+        toast("کیبورد «${entity.name}» بارگذاری شد")
+    }
+
+    fun deleteSavedKeyboard(id: String) {
+        viewModelScope.launch {
+            dao.deleteSavedKeyboard(id)
+            logActivity("keyboard", "حذف کیبورد ذخیره‌شده", id)
+            toast("کیبورد حذف شد")
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            prefs.setOnboardingDone(true)
+            logActivity("settings", "اتمام راهنمای شروع", "خوش‌آمدید به Poco Studio")
+        }
+    }
+
+    fun replayOnboarding() {
+        viewModelScope.launch {
+            prefs.setOnboardingDone(false)
         }
     }
 

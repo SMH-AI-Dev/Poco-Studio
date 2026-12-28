@@ -26,12 +26,14 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -66,11 +68,13 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutGoogle
+import com.example.data.cloud.CloudBackupSnapshot
 import com.example.data.local.ActivityLogEntity
 import com.example.data.local.CustomThemeEntity
 import com.example.model.KeyboardEditorState
 import com.example.model.LauncherConfig
 import com.example.model.NotificationSettings
+import com.example.ui.LocalStudioStrings
 import com.example.ui.components.toPersianDigits
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusInfo
@@ -94,15 +98,19 @@ fun CloudReportsScreen(
     activityLogs: List<ActivityLogEntity>,
     cloudBackupsState: CloudBackupsUiState,
     isSyncing: Boolean,
+    isRestoring: Boolean,
     lastSyncMs: Long,
     onToggleAutoBackup: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
+    onRestoreAll: () -> Unit,
+    onRestoreSnapshot: (CloudBackupSnapshot) -> Unit,
     onExportDone: (String) -> Unit,
     onClearLogs: () -> Unit,
     onAuthMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val s = LocalStudioStrings.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isSigningIn by remember { mutableStateOf(false) }
@@ -161,14 +169,14 @@ fun CloudReportsScreen(
                                 tint = if (currentUser != null) StatusSuccess else MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("حساب کاربری و همگام‌سازی ابری", style = MaterialTheme.typography.titleMedium)
+                            Text(s.cloudTitle, style = MaterialTheme.typography.titleMedium)
                         }
                         Surface(
                             shape = RoundedCornerShape(100.dp),
                             color = StatusSuccess.copy(alpha = 0.16f)
                         ) {
                             Text(
-                                "آفلاین فعال",
+                                s.offlineActiveBadge,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = StatusSuccess,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -178,7 +186,7 @@ fun CloudReportsScreen(
 
                     if (currentUser == null) {
                         Text(
-                            "همه‌چیز به‌صورت ۱۰۰٪ آفلاین روی دستگاه شما ذخیره می‌شود. برای همگام‌سازی بین دستگاه‌ها و پشتیبان‌گیری ابری، با حساب گوگل وارد شوید.",
+                            s.cloudSignInDesc,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -215,7 +223,7 @@ fun CloudReportsScreen(
                             } else {
                                 Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("اتصال با حساب گوگل (Google Sign-In)")
+                                Text(s.googleSignInBtn)
                             }
                         }
                     } else {
@@ -266,10 +274,10 @@ fun CloudReportsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("پشتیبان‌گیری خودکار و ابری", style = MaterialTheme.typography.bodyLarge)
+                                Text(s.autoBackupTitle, style = MaterialTheme.typography.bodyLarge)
                                 Text(
-                                    if (lastSyncMs > 0L) "آخرین همگام‌سازی: ${timeFmt.format(Date(lastSyncMs))}"
-                                    else "با هر تغییر به‌صورت خودکار در ابر ذخیره می‌شود",
+                                    if (lastSyncMs > 0L) "${s.lastSyncPrefix}: ${timeFmt.format(Date(lastSyncMs))}"
+                                    else s.autoBackupSub,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -279,7 +287,7 @@ fun CloudReportsScreen(
 
                         Button(
                             onClick = onSyncNow,
-                            enabled = !isSyncing,
+                            enabled = !isSyncing && !isRestoring,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -290,7 +298,24 @@ fun CloudReportsScreen(
                             } else {
                                 Icon(Icons.Rounded.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("پشتیبان‌گیری و همگام‌سازی فوری")
+                                Text(s.syncNowBtn)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onRestoreAll,
+                            enabled = !isSyncing && !isRestoring,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("restore_cloud_button")
+                        ) {
+                            if (isRestoring) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(s.restoreAllBtn)
                             }
                         }
                     }
@@ -308,7 +333,7 @@ fun CloudReportsScreen(
                             Icon(Icons.Rounded.Info, contentDescription = null, tint = StatusInfo, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "اتصال حساب اپل (Apple ID) در اندروید نیازمند فعال‌سازی OAuth اپل در کنسول Firebase با حساب توسعه‌دهنده اپل است. در حال حاضر حساب گوگل و پشتیبان ابری به‌صورت کامل فعال‌اند.",
+                                s.appleDisclosure,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -329,7 +354,7 @@ fun CloudReportsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                             Spacer(Modifier.width(8.dp))
-                            Text("نسخه‌های پشتیبان ابری", style = MaterialTheme.typography.titleMedium)
+                            Text(s.cloudBackupsTitle, style = MaterialTheme.typography.titleMedium)
                         }
                         when (cloudBackupsState) {
                             is CloudBackupsUiState.Loading -> {
@@ -341,7 +366,7 @@ fun CloudReportsScreen(
                             is CloudBackupsUiState.Success -> {
                                 if (cloudBackupsState.items.isEmpty()) {
                                     Text(
-                                        "هنوز پشتیبان ابری ثبت نشده است. دکمه همگام‌سازی فوری را بزنید.",
+                                        s.cloudBackupsEmpty,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -358,19 +383,32 @@ fun CloudReportsScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column {
-                                                    Text(bk.label, style = MaterialTheme.typography.titleSmall)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(bk.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                     Text(
-                                                        "لانچر #${toPersianDigits(bk.launcherId.toInt())} • تم #${toPersianDigits(bk.themeId.toInt())} • ${toPersianDigits(bk.customThemeCount.toInt())} تم سفارشی",
+                                                        "#${s.num(bk.launcherId.toInt())} • ${s.themeShort} #${s.num(bk.themeId.toInt())} • ${s.num(bk.customThemeCount.toInt())}",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
+                                                    Text(
+                                                        bk.createdAt?.toDate()?.let { timeFmt.format(it) } ?: s.justNow,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
                                                 }
-                                                Text(
-                                                    bk.createdAt?.toDate()?.let { timeFmt.format(it) } ?: "اکنون",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                OutlinedButton(
+                                                    onClick = { onRestoreSnapshot(bk) },
+                                                    enabled = !isRestoring && !isSyncing,
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                    modifier = Modifier
+                                                        .height(48.dp)
+                                                        .testTag("restore_snapshot_${bk.id}")
+                                                ) {
+                                                    Icon(Icons.Rounded.Restore, contentDescription = s.restoreBtn, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(s.restoreBtn, style = MaterialTheme.typography.labelMedium)
+                                                }
                                             }
                                         }
                                     }
@@ -393,7 +431,7 @@ fun CloudReportsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.width(8.dp))
-                        Text("خروجی گرفتن در فرمت‌های مختلف", style = MaterialTheme.typography.titleMedium)
+                        Text(s.exportTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ExportFormat.entries.forEach { fmt ->
@@ -433,13 +471,13 @@ fun CloudReportsScreen(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("ذخیره ${selectedFormat.labelFa}")
+                            Text("${s.saveFormatPrefix} ${selectedFormat.labelFa}")
                         }
                         OutlinedButton(
                             onClick = {
                                 ExportUtils.shareText(
                                     context,
-                                    "خروجی ${selectedFormat.labelFa} — Poco Studio",
+                                    "Poco Studio ${selectedFormat.labelFa}",
                                     exportPayload
                                 )
                                 onExportDone(selectedFormat.labelFa)
@@ -448,7 +486,7 @@ fun CloudReportsScreen(
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("اشتراک‌گذاری")
+                            Text(s.share)
                         }
                     }
                 }
@@ -483,11 +521,11 @@ fun CloudReportsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Analytics, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(8.dp))
-                            Text("گزارش پیشرفته فعالیت‌ها (${toPersianDigits(activityLogs.size)})", style = MaterialTheme.typography.titleMedium)
+                            Text("${s.activityReportTitle} (${s.num(activityLogs.size)})", style = MaterialTheme.typography.titleMedium)
                         }
                         if (activityLogs.isNotEmpty()) {
                             IconButton(onClick = onClearLogs) {
-                                Icon(Icons.Rounded.DeleteSweep, contentDescription = "پاک‌سازی گزارش‌ها")
+                                Icon(Icons.Rounded.DeleteSweep, contentDescription = s.clearLogsCd)
                             }
                         }
                     }
@@ -522,13 +560,13 @@ fun CloudReportsScreen(
                             categoryCounts.forEachIndexed { idx, entry ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(
-                                        toPersianDigits(entry.value),
+                                        s.num(entry.value),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = barColors[idx % barColors.size],
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        categoryLabelFa(entry.key),
+                                        if (s.isEn) entry.key.replaceFirstChar { it.uppercase() } else categoryLabelFa(entry.key),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -537,7 +575,7 @@ fun CloudReportsScreen(
                         }
                     } else {
                         Text(
-                            "هنوز فعالیتی ثبت نشده است. با انتخاب لانچر، تم یا کیبورد، نمودار به‌صورت زنده ساخته می‌شود.",
+                            s.activityEmptySub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

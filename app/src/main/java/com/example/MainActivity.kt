@@ -5,8 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -72,12 +79,16 @@ import com.example.data.local.PocoDatabase
 import com.example.data.local.StudioPreferencesStore
 import com.example.model.AppTab
 import com.example.model.CatalogKind
+import com.example.ui.EnglishStrings
+import com.example.ui.LocalStudioStrings
+import com.example.ui.PersianStrings
 import com.example.ui.components.parseHexColor
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.CatalogScreen
 import com.example.ui.screens.CloudReportsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.KeyboardScreen
+import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.SettingsSheetContent
 import com.example.ui.theme.DynamicThemePalette
 import com.example.ui.theme.PocoStudioTheme
@@ -124,6 +135,7 @@ fun PocoStudioRoot() {
 
     val config by vm.launcherConfig.collectAsStateWithLifecycle()
     val keyboardState by vm.keyboardState.collectAsStateWithLifecycle()
+    val savedKeyboards by vm.savedKeyboards.collectAsStateWithLifecycle()
     val notifSettings by vm.notificationSettings.collectAsStateWithLifecycle()
     val customThemes by vm.customThemes.collectAsStateWithLifecycle()
     val activeCustomTheme by vm.activeCustomTheme.collectAsStateWithLifecycle()
@@ -132,7 +144,14 @@ fun PocoStudioRoot() {
     val telemetry by vm.telemetry.collectAsStateWithLifecycle()
     val cloudBackupsState by vm.cloudBackupsState.collectAsStateWithLifecycle()
     val isSyncing by vm.isSyncing.collectAsStateWithLifecycle()
+    val isRestoring by vm.isRestoring.collectAsStateWithLifecycle()
     val lastSyncMs by vm.lastSyncMs.collectAsStateWithLifecycle()
+    val onboardingDone by vm.onboardingDone.collectAsStateWithLifecycle()
+    val savedProfiles by vm.savedProfiles.collectAsStateWithLifecycle()
+    val soundVolumePct by vm.soundVolumePct.collectAsStateWithLifecycle()
+    val soundPitchPct by vm.soundPitchPct.collectAsStateWithLifecycle()
+    val recentHistory by vm.recentHistory.collectAsStateWithLifecycle()
+    val keyboardSnippets by vm.keyboardSnippets.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(Unit) {
@@ -173,12 +192,28 @@ fun PocoStudioRoot() {
     }
 
     val layoutDir = if (config.languageCode == "fa") LayoutDirection.Rtl else LayoutDirection.Ltr
+    val studioStrings = if (config.languageCode == "fa") PersianStrings else EnglishStrings
 
-    CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
+    CompositionLocalProvider(
+        LocalLayoutDirection provides layoutDir,
+        LocalStudioStrings provides studioStrings
+    ) {
         PocoStudioTheme(
             darkModePreference = config.darkModePreference,
             palette = palette
         ) {
+            when (onboardingDone) {
+                null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                }
+                false -> {
+                    OnboardingScreen(onFinish = vm::completeOnboarding)
+                }
+                true -> {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val useRail = maxWidth >= 600.dp
 
@@ -269,10 +304,21 @@ fun PocoStudioRoot() {
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.TopCenter
                         ) {
-                            Crossfade(
+                            AnimatedContent(
                                 targetState = currentTab,
-                                animationSpec = tween(220),
-                                label = "tab_crossfade",
+                                transitionSpec = {
+                                    if (config.batterySaverEnabled) {
+                                        fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                                    } else {
+                                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                        (slideInHorizontally(tween(260)) { fullW -> dir * (fullW / 8) } +
+                                            fadeIn(tween(260)) +
+                                            scaleIn(tween(260), initialScale = 0.97f)) togetherWith
+                                            (slideOutHorizontally(tween(200)) { fullW -> -dir * (fullW / 10) } +
+                                                fadeOut(tween(180)))
+                                    }
+                                },
+                                label = "tab_animated_content",
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .widthIn(max = 860.dp)
@@ -281,7 +327,14 @@ fun PocoStudioRoot() {
                                     AppTab.HOME -> HomeScreen(
                                         config = config,
                                         telemetry = telemetry,
+                                        savedProfiles = savedProfiles,
                                         onApplyPreset = vm::applyLauncherPreset,
+                                        onApplyProfile = vm::applyProfile,
+                                        onSaveProfile = vm::saveCurrentProfile,
+                                        onDeleteProfile = vm::deleteProfile,
+                                        onSmartShuffle = vm::smartShuffleSetup,
+                                        onImportProfile = vm::importProfile,
+                                        onImportTheme = vm::createCustomTheme,
                                         onUpdateConfig = vm::updateLauncherConfig,
                                         onNavigateCatalog = { kind ->
                                             catalogKind = kind
@@ -296,24 +349,39 @@ fun PocoStudioRoot() {
                                         config = config,
                                         telemetry = telemetry,
                                         favorites = favorites,
+                                        recentHistory = recentHistory,
                                         customThemes = customThemes,
                                         onApplyLauncher = vm::applyLauncherPreset,
                                         onApplyTheme = vm::applyTheme,
                                         onApplyCustomTheme = vm::applyCustomTheme,
                                         onDeleteCustomTheme = vm::deleteCustomTheme,
                                         onCreateCustomTheme = vm::createCustomTheme,
+                                        onUpdateCustomTheme = vm::updateCustomTheme,
+                                        onImportProfile = vm::importProfile,
                                         onApplyWallpaper = vm::applyWallpaper,
                                         onApplyIconPack = vm::applyIconPack,
                                         onApplyWidget = vm::applyWidget,
+                                        onApplyHubItem = vm::applyCatalogItemByKind,
+                                        onClearRecents = vm::clearRecentHistory,
                                         onPlaySound = vm::applyAndPlaySound,
+                                        soundVolumePct = soundVolumePct,
+                                        soundPitchPct = soundPitchPct,
+                                        onSoundVolumeChange = vm::setSoundVolumePct,
+                                        onSoundPitchChange = vm::setSoundPitchPct,
                                         onToggleFavorite = vm::toggleFavorite
                                     )
 
                                     AppTab.KEYBOARD -> KeyboardScreen(
                                         state = keyboardState,
+                                        savedKeyboards = savedKeyboards,
+                                        snippets = keyboardSnippets,
+                                        onAddSnippet = vm::addKeyboardSnippet,
+                                        onDeleteSnippet = vm::deleteKeyboardSnippet,
                                         onApplyPreset = { vm.applyKeyboardPreset(it) },
                                         onUpdateEditor = vm::updateKeyboardEditor,
                                         onSaveKeyboard = vm::saveCustomKeyboard,
+                                        onLoadSavedKeyboard = vm::loadSavedKeyboard,
+                                        onDeleteSavedKeyboard = vm::deleteSavedKeyboard,
                                         onKeyFeedback = vm::playKeyFeedback
                                     )
 
@@ -327,11 +395,14 @@ fun PocoStudioRoot() {
                                         activityLogs = activityLogs,
                                         cloudBackupsState = cloudBackupsState,
                                         isSyncing = isSyncing,
+                                        isRestoring = isRestoring,
                                         lastSyncMs = lastSyncMs,
                                         onToggleAutoBackup = { enabled ->
                                             vm.updateLauncherConfig({ it.copy(autoBackupEnabled = enabled) }, "پشتیبان خودکار: $enabled")
                                         },
                                         onSyncNow = { vm.syncAllToCloud() },
+                                        onRestoreAll = { vm.restoreAllFromCloud() },
+                                        onRestoreSnapshot = { vm.restoreBackupSnapshot(it) },
                                         onExportDone = vm::logExport,
                                         onClearLogs = vm::clearLogs,
                                         onAuthMessage = { msg ->
@@ -358,9 +429,15 @@ fun PocoStudioRoot() {
                             onSetDarkMode = vm::setDarkMode,
                             onSetLanguage = vm::setLanguage,
                             onUpdateConfig = vm::updateLauncherConfig,
-                            onUpdateNotifications = vm::updateNotificationSettings
+                            onUpdateNotifications = vm::updateNotificationSettings,
+                            onReplayOnboarding = {
+                                showSettingsSheet = false
+                                vm.replayOnboarding()
+                            }
                         )
                     }
+                }
+            }
                 }
             }
         }

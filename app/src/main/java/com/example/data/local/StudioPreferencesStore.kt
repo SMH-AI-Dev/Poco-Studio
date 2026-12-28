@@ -12,8 +12,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.DarkModePreference
 import com.example.model.KeyVisualStyle
 import com.example.model.KeyboardEditorState
+import com.example.model.KeyboardSnippet
 import com.example.model.LauncherConfig
+import com.example.model.LauncherProfile
 import com.example.model.NotificationSettings
+import com.example.model.RecentHistoryItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -42,6 +45,12 @@ class StudioPreferencesStore(private val context: Context) {
         val AUTO_BACKUP = booleanPreferencesKey("auto_backup")
         val BATTERY_SAVER = booleanPreferencesKey("battery_saver")
         val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val SAVED_PROFILES_JSON = stringPreferencesKey("saved_profiles_json")
+        val SOUND_VOLUME_PCT = intPreferencesKey("sound_volume_pct")
+        val SOUND_PITCH_PCT = intPreferencesKey("sound_pitch_pct")
+        val RECENT_HISTORY_JSON = stringPreferencesKey("recent_history_json")
+        val KB_SNIPPETS_JSON = stringPreferencesKey("kb_snippets_json")
 
         // Keyboard Editor
         val KB_NAME = stringPreferencesKey("kb_name")
@@ -138,6 +147,18 @@ class StudioPreferencesStore(private val context: Context) {
     }
 
     val lastSyncMsFlow: Flow<Long> = context.studioDataStore.data.map { it[Keys.LAST_SYNC_MS] ?: 0L }
+    val onboardingDoneFlow: Flow<Boolean> = context.studioDataStore.data.map { it[Keys.ONBOARDING_DONE] ?: false }
+    val savedProfilesFlow: Flow<List<LauncherProfile>> = context.studioDataStore.data.map { prefs ->
+        LauncherProfile.decodeList(prefs[Keys.SAVED_PROFILES_JSON])
+    }
+    val soundVolumePctFlow: Flow<Int> = context.studioDataStore.data.map { it[Keys.SOUND_VOLUME_PCT] ?: 80 }
+    val soundPitchPctFlow: Flow<Int> = context.studioDataStore.data.map { it[Keys.SOUND_PITCH_PCT] ?: 100 }
+    val recentHistoryFlow: Flow<List<RecentHistoryItem>> = context.studioDataStore.data.map { prefs ->
+        RecentHistoryItem.decodeList(prefs[Keys.RECENT_HISTORY_JSON])
+    }
+    val keyboardSnippetsFlow: Flow<List<KeyboardSnippet>> = context.studioDataStore.data.map { prefs ->
+        KeyboardSnippet.decodeWithStarters(prefs[Keys.KB_SNIPPETS_JSON])
+    }
 
     suspend fun saveLauncherConfig(config: LauncherConfig) {
         context.studioDataStore.edit { prefs ->
@@ -201,5 +222,35 @@ class StudioPreferencesStore(private val context: Context) {
 
     suspend fun setLastSyncMs(ms: Long) {
         context.studioDataStore.edit { prefs -> prefs[Keys.LAST_SYNC_MS] = ms }
+    }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.studioDataStore.edit { prefs -> prefs[Keys.ONBOARDING_DONE] = done }
+    }
+
+    suspend fun saveProfiles(profiles: List<LauncherProfile>) {
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.SAVED_PROFILES_JSON] = LauncherProfile.encodeList(profiles)
+        }
+    }
+
+    suspend fun setSoundVolumePct(pct: Int) {
+        context.studioDataStore.edit { prefs -> prefs[Keys.SOUND_VOLUME_PCT] = pct.coerceIn(0, 100) }
+    }
+
+    suspend fun setSoundPitchPct(pct: Int) {
+        context.studioDataStore.edit { prefs -> prefs[Keys.SOUND_PITCH_PCT] = pct.coerceIn(50, 200) }
+    }
+
+    suspend fun saveRecentHistory(items: List<RecentHistoryItem>) {
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.RECENT_HISTORY_JSON] = RecentHistoryItem.encodeList(items)
+        }
+    }
+
+    suspend fun saveKeyboardSnippets(items: List<KeyboardSnippet>) {
+        context.studioDataStore.edit { prefs ->
+            prefs[Keys.KB_SNIPPETS_JSON] = KeyboardSnippet.encodeCustomList(items)
+        }
     }
 }
