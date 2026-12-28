@@ -32,13 +32,33 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android 37 platform
-        run: sdkmanager "platforms;android-37"
+      - name: Install Android 37.0 platform
+        run: sdkmanager "platforms;android-37.0"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+
+      - name: Prepare CI debug signing configuration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("app/build.gradle.kts")
+          content = path.read_text()
+          old = '''    create("debugConfig") {
+            storeFile = file("${rootDir}/debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+          }'''
+          new = '''    create("debugConfig") {
+            initWith(getByName("debug"))
+          }'''
+          if old not in content:
+              raise SystemExit("Expected debug signing block was not found; refusing to alter the build configuration.")
+          path.write_text(content.replace(old, new, 1))
+          PY
 
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon
